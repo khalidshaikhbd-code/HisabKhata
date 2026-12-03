@@ -1,49 +1,67 @@
 
-name: Build HisabKhata AAB
+name: HisabKhata Android AAB Build
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Extract project
+      - name: Find and Extract Android Project
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -iname '*.zip' -type f | head -n 1)
-          test -n "$ZIP_FILE" || exit 1
-          mkdir project
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found"
+            exit 1
+          fi
+
+          mkdir -p project
           unzip -q "$ZIP_FILE" -d project
 
-      - name: Build AAB
-        run: |
           GRADLEW=$(find project -type f -name gradlew | head -n 1)
-          test -n "$GRADLEW" || exit 1
+
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found"
+            exit 1
+          fi
+
           PROJECT_DIR=$(dirname "$GRADLEW")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Android project found at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Build Release AAB
+        shell: bash
+        run: |
           cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew bundleRelease
+          ./gradlew --no-daemon bundleRelease --stacktrace
 
-      - name: Upload AAB
+      - name: Upload AAB Artifact
         uses: actions/upload-artifact@v4
         with:
           name: HisabKhata-AAB
           path: project/**/build/outputs/bundle/release/*.aab
           if-no-files-found: error
+          retention-days: 14
